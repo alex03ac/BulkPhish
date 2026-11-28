@@ -34,6 +34,9 @@ docker compose up --build
 # Crear .env la primera vez (claves aleatorias; sin esto no arranca)
 ./scripts/generar-env.sh          # Windows: .\scripts\generar-env.ps1
 
+# Generar el certificado TLS autofirmado de desarrollo (una vez)
+./scripts/generar-certs.sh
+
 # Backend Go (desde la raíz)
 go vet ./...
 go test ./...                     # hay tests en internal/*
@@ -49,7 +52,7 @@ cd frontend && npm install && npm start   # localhost:3000, proxy /api al gatewa
 ./scripts/revisar-secretos.sh
 ```
 
-Puertos: app en `http://localhost:8080`, Mailpit en `:8025`, RabbitMQ en `:15672`, **Grafana en `:3000`**, **Prometheus en `:9090`**. Todo escucha solo en `127.0.0.1`.
+Puertos: app en **`https://localhost:8443`** (HTTP `:8080` redirige a HTTPS), Mailpit en `:8025`, RabbitMQ en `:15672`, **Grafana en `:3000`**, **Prometheus en `:9090`**. Todo escucha solo en `127.0.0.1`.
 
 ## Observabilidad (Fase 3)
 
@@ -68,4 +71,4 @@ React 18 + TypeScript + Webpack 5. Carpetas en `frontend/src/`: `api`, `autentic
 
 ## Estado del proyecto
 
-Fase 1 (MVP) y Fase 2 (JWT, plantillas, resultados por área, botón reportar) **hechas**. Fase 3: **Observabilidad (Prometheus + Grafana) HECHA** (ver sección arriba). **Pendiente de Fase 3**: CI/CD con GitHub Actions y escaneo de seguridad con OWASP ZAP. Detalle en `../FASES_PENDIENTES.md` (fuera del repo). El sistema ya corre con `docker compose up` en WSL2.
+Fase 1 (MVP) y Fase 2 (JWT, plantillas, resultados por área, botón reportar) **hechas**. **Fase 3 — hecho**: Observabilidad (Prometheus + Grafana), **CI** con GitHub Actions (`.github/workflows/ci.yml`: gofmt + vet + test, tipos + build del frontend, build de imágenes, revisión de secretos) y **TLS** (HTTPS en el gateway, redirección HTTP→HTTPS, HSTS; certificado autofirmado de desarrollo vía `scripts/generar-certs.sh`). **Pendiente de Fase 3**: **WAF** (ModSecurity + OWASP CRS) y **Keycloak (RS256)** — plan en `doc/PLAN-SEGURIDAD-FASE3.md` —, más validación con OWASP ZAP. El sistema corre con `docker compose up` en WSL2.
