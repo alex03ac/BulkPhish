@@ -17,3 +17,6 @@ frontend/dist/
 .DS_Store
 .idea/
 .vscode/
+
+# Guia local para Claude Code (no se versiona)
+CLAUDE.md
