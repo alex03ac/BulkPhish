@@ -35,7 +35,7 @@ services:
       NGINX_ALWAYS_TLS_REDIRECT: "on"          # HTTP 8080 -> HTTPS 8443
       SSL_REDIRECT_PORT: "8443"
       SERVER_NAME: localhost
-      MODSEC_RULE_ENGINE: DetectionOnly        # EMPIEZA detectando (registra, NO bloquea). Cambiar a "On" para bloquear.
+      MODSEC_RULE_ENGINE: On                   # BLOQUEA los ataques (403). Validado con OWASP ZAP. Para solo registrar: DetectionOnly.
       PARANOIA: "1"                            # nivel del CRS (1 = menos falsos positivos)
       ANOMALY_INBOUND: "5"
       ANOMALY_OUTBOUND: "4"
