@@ -73,6 +73,7 @@ services:
       autenticacion: { condition: service_healthy }
       campanas: { condition: service_healthy }
       resultados: { condition: service_healthy }
+      keycloak: { condition: service_started }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/estado"]   # 127.0.0.1 (IPv4): dentro del contenedor "localhost" puede resolver a ::1 y nginx escucha en IPv4
       interval: 5s
@@ -98,15 +99,10 @@ services:
     build: { context: ., dockerfile: Dockerfile.servicio, args: { SERVICIO: autenticacion } }
     environment:
       PUERTO: "8081"
-      BD_URL: postgres://rol_autenticacion:${CLAVE_BD_AUTENTICACION:?Falta CLAVE_BD_AUTENTICACION. Ejecuta scripts/generar-env.sh}@postgres:5432/bulkphish
-      JWT_SECRETO: ${JWT_SECRETO:?Falta JWT_SECRETO. Ejecuta scripts/generar-env.sh}
-      JWT_HORAS: "8"
-      LOGIN_MAX_FALLOS: "5"
-      LOGIN_VENTANA_MIN: "15"
-      ADMIN_CORREO: ${ADMIN_CORREO:?Falta ADMIN_CORREO. Ejecuta scripts/generar-env.sh}
-      ADMIN_CLAVE: ${ADMIN_CLAVE:?Falta ADMIN_CLAVE. Ejecuta scripts/generar-env.sh}
-      ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador de Seguridad}
-    depends_on: { postgres: { condition: service_healthy } }
+      # El login ahora lo hace Keycloak; este servicio solo valida tokens RS256.
+      KC_ISSUER: https://localhost:8443/auth/realms/bulkphish                                     # emisor esperado (coincide con KC_HOSTNAME)
+      KC_JWKS_URL: http://keycloak:8080/auth/realms/bulkphish/protocol/openid-connect/certs       # claves públicas (interno)
+    depends_on: { keycloak: { condition: service_started } }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8081/salud"]
       interval: 5s
@@ -209,6 +205,65 @@ services:
     networks: [publica, interna]
     restart: unless-stopped
 
+  # ------------------------------------------------------------- Identidad (Keycloak)
+  keycloak-db:                                  # base de datos propia de Keycloak (aislada de la de la app)
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${CLAVE_BD_KEYCLOAK:?Falta CLAVE_BD_KEYCLOAK. Ejecuta scripts/generar-env.sh}
+      POSTGRES_DB: keycloak
+    volumes: [datos_keycloak_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    security_opt: ["no-new-privileges:true"]
+    networks: [interna]                         # sin puertos publicados
+    restart: unless-stopped
+
+  keycloak:                                     # servidor de identidad (OIDC): emite y firma tokens RS256
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]     # modo desarrollo; importa el realm de BulkPhish al arrancar
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${CLAVE_BD_KEYCLOAK:?Falta CLAVE_BD_KEYCLOAK}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}        # admin del panel de Keycloak (realm master)
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_CLAVE:?Falta KEYCLOAK_ADMIN_CLAVE. Ejecuta scripts/generar-env.sh}
+      KC_HTTP_ENABLED: "true"                   # HTTP interno; el TLS lo pone el WAF delante
+      KC_HTTP_RELATIVE_PATH: /auth              # Keycloak vive bajo /auth (se enruta por el gateway)
+      KC_HOSTNAME: https://localhost:8443/auth  # URL pública real (para issuer y redirecciones)
+      KC_PROXY_HEADERS: xforwarded              # confía en X-Forwarded-* del WAF/gateway
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/realm-bulkphish.json:/opt/keycloak/data/import/realm-bulkphish.json:ro
+    depends_on:
+      keycloak-db: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 768m
+    pids_limit: 512
+    networks: [publica, interna]
+    restart: unless-stopped
+
+  keycloak-init:                                # crea/actualiza el usuario admin del realm (idempotente), desde el .env
+    image: quay.io/keycloak/keycloak:26.0
+    entrypoint: ["/bin/sh", "/init/keycloak-init.sh"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_CLAVE: ${KEYCLOAK_ADMIN_CLAVE:?Falta KEYCLOAK_ADMIN_CLAVE. Ejecuta scripts/generar-env.sh}
+      ADMIN_CORREO: ${ADMIN_CORREO:?Falta ADMIN_CORREO. Ejecuta scripts/generar-env.sh}
+      ADMIN_CLAVE: ${ADMIN_CLAVE:?Falta ADMIN_CLAVE. Ejecuta scripts/generar-env.sh}
+    volumes:
+      - ./keycloak/keycloak-init.sh:/init/keycloak-init.sh:ro
+    depends_on:
+      keycloak: { condition: service_started }
+    security_opt: ["no-new-privileges:true"]
+    networks: [interna]
+    restart: "no"
+
   # ------------------------------------------------------------- Observabilidad
   prometheus:
     image: prom/prometheus:v2.53.2
@@ -254,3 +309,4 @@ volumes:
   datos_rabbitmq: {}
   datos_prometheus: {}
   datos_grafana: {}
+  datos_keycloak_db: {}
