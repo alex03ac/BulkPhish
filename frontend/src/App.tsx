@@ -12,8 +12,10 @@ import { Panel } from './paginas/Panel';
 
 /** Solo deja pasar a quien tiene sesión; si no, lo envía al inicio de sesión y recuerda a dónde iba. */
 function RutaProtegida() {
-  const { sesion } = useAuth();
+  const { sesion, cargando } = useAuth();
   const ubicacion = useLocation();
+  // Mientras Keycloak se inicializa no sabemos aún si hay sesión: no redirigir todavía.
+  if (cargando) return <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>Cargando…</div>;
   if (!sesion) return <Navigate to="/ingresar" replace state={{ desde: ubicacion.pathname }} />;
   return <Estructura />;
 }

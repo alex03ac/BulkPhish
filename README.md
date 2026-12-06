@@ -21,7 +21,9 @@ flowchart LR
     U([Navegador]) -->|"HTTPS :8443"| W["WAF<br/>ModSecurity + OWASP CRS"]
     W -->|"HTTP"| G["Gateway<br/>NGINX"]
     G --> F["frontend<br/>React"]
-    G -->|"valida JWT"| A["autenticacion<br/>Go"]
+    G -->|"/auth"| K["Keycloak<br/>OIDC · RS256"]
+    G -->|"valida RS256"| A["autenticacion<br/>Go"]
+    A -.->|"JWKS"| K
     G --> C["campanas<br/>Go"]
     G --> R["resultados<br/>Go"]
     C -->|"publica eventos"| MQ{{"RabbitMQ"}}
@@ -41,7 +43,8 @@ Es una arquitectura **distribuida y orientada a eventos**: cuatro servicios en G
 | **waf** (ModSecurity + OWASP CRS) | Única entrada. Termina TLS e inspecciona cada petición (SQLi, XSS, path traversal…) antes de reenviarla al gateway. |
 | **gateway** (NGINX) | Enruta, valida la sesión (JWT) y separa rutas públicas de protegidas. Interno, detrás del WAF. |
 | **frontend** (React) | Panel del administrador y páginas públicas de capacitación. |
-| **autenticacion** (Go) | Inicio de sesión, emisión y validación de JWT. |
+| **keycloak** (OIDC) | Servidor de identidad: autentica a los usuarios y emite tokens **RS256**. |
+| **autenticacion** (Go) | Valida los tokens RS256 contra el JWKS de Keycloak (lo consulta el gateway en cada ruta protegida). |
 | **campanas** (Go) | Campañas, empleados, registro de clics y reportes, publicación de eventos. |
 | **correos** (Go) | Consume eventos y envía los correos simulados. |
 | **resultados** (Go) | Consume eventos, calcula las estadísticas y las expone al panel. |
@@ -54,6 +57,7 @@ Es una arquitectura **distribuida y orientada a eventos**: cuatro servicios en G
 | Frontend | React 18 · TypeScript · Webpack 5 |
 | Mensajería | RabbitMQ 3.13 |
 | Base de datos | PostgreSQL 16 |
+| Identidad | Keycloak 26 (OIDC · RS256) |
 | Gateway | NGINX 1.27 |
 | Correo de pruebas | Mailpit |
 | Contenedores | Docker · Docker Compose |
@@ -178,7 +182,8 @@ El sistema está diseñado para ser seguro por defecto:
 
 - **Sin secretos en el repositorio:** ninguna contraseña ni clave está escrita en el código ni en `docker-compose.yml`; todo se lee de `.env`, que está en `.gitignore`. Si falta una variable, el sistema no arranca.
 - **Mínima exposición:** solo el gateway sirve la aplicación; PostgreSQL y los servicios no publican ningún puerto. Los paneles de RabbitMQ y Mailpit y el propio gateway solo escuchan en `127.0.0.1`.
-- **Autenticación en el borde:** el JWT se valida en el gateway antes de llegar a cualquier ruta protegida.
+- **Identidad con Keycloak (OIDC):** el inicio de sesión lo gestiona Keycloak, que emite tokens **RS256** (firma asimétrica) validados contra su clave pública (JWKS). Ya no hay un secreto de JWT compartido.
+- **Autenticación en el borde:** el gateway valida el token (`auth_request`) en cada ruta protegida antes de que llegue a los servicios.
 - **Cifrado en tránsito (TLS):** el WAF (la entrada) sirve por HTTPS (TLS 1.2/1.3) con redirección desde HTTP y cabecera HSTS. En desarrollo usa un certificado autofirmado; en producción se reemplaza por uno real.
 - **WAF (ModSecurity + OWASP Core Rule Set):** un firewall de aplicación delante del gateway inspecciona cada petición (inyección SQL, XSS, path traversal, escáneres, etc.). Arranca en modo de solo detección (`DetectionOnly`: registra sin bloquear); se pasa a bloqueo con `MODSEC_RULE_ENGINE: On` en `docker-compose.yml`. Su contenedor conserva el endurecimiento (sin root, sin capacidades, límites de memoria y procesos); no usa FS de solo lectura porque la imagen oficial escribe su configuración al arrancar.
 - **Anti fuerza bruta:** límite de peticiones en NGINX y bloqueo temporal tras 5 intentos fallidos de login.
