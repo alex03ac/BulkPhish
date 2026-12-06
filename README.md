@@ -18,7 +18,8 @@ Los correos nunca salen a Internet: llegan a un buzón de pruebas ([Mailpit](htt
 
 ```mermaid
 flowchart LR
-    U([Navegador]) -->|"HTTPS :8443"| G["Gateway<br/>NGINX"]
+    U([Navegador]) -->|"HTTPS :8443"| W["WAF<br/>ModSecurity + OWASP CRS"]
+    W -->|"HTTP"| G["Gateway<br/>NGINX"]
     G --> F["frontend<br/>React"]
     G -->|"valida JWT"| A["autenticacion<br/>Go"]
     G --> C["campanas<br/>Go"]
@@ -37,7 +38,8 @@ Es una arquitectura **distribuida y orientada a eventos**: cuatro servicios en G
 
 | Servicio | Responsabilidad |
 |---|---|
-| **gateway** (NGINX) | Única entrada. Enruta, valida la sesión y separa rutas públicas de protegidas. |
+| **waf** (ModSecurity + OWASP CRS) | Única entrada. Termina TLS e inspecciona cada petición (SQLi, XSS, path traversal…) antes de reenviarla al gateway. |
+| **gateway** (NGINX) | Enruta, valida la sesión (JWT) y separa rutas públicas de protegidas. Interno, detrás del WAF. |
 | **frontend** (React) | Panel del administrador y páginas públicas de capacitación. |
 | **autenticacion** (Go) | Inicio de sesión, emisión y validación de JWT. |
 | **campanas** (Go) | Campañas, empleados, registro de clics y reportes, publicación de eventos. |
@@ -177,7 +179,8 @@ El sistema está diseñado para ser seguro por defecto:
 - **Sin secretos en el repositorio:** ninguna contraseña ni clave está escrita en el código ni en `docker-compose.yml`; todo se lee de `.env`, que está en `.gitignore`. Si falta una variable, el sistema no arranca.
 - **Mínima exposición:** solo el gateway sirve la aplicación; PostgreSQL y los servicios no publican ningún puerto. Los paneles de RabbitMQ y Mailpit y el propio gateway solo escuchan en `127.0.0.1`.
 - **Autenticación en el borde:** el JWT se valida en el gateway antes de llegar a cualquier ruta protegida.
-- **Cifrado en tránsito (TLS):** el gateway sirve por HTTPS (TLS 1.2/1.3) con redirección desde HTTP y cabecera HSTS. En desarrollo usa un certificado autofirmado; en producción se reemplaza por uno real.
+- **Cifrado en tránsito (TLS):** el WAF (la entrada) sirve por HTTPS (TLS 1.2/1.3) con redirección desde HTTP y cabecera HSTS. En desarrollo usa un certificado autofirmado; en producción se reemplaza por uno real.
+- **WAF (ModSecurity + OWASP Core Rule Set):** un firewall de aplicación delante del gateway inspecciona cada petición (inyección SQL, XSS, path traversal, escáneres, etc.). Arranca en modo de solo detección (`DetectionOnly`: registra sin bloquear); se pasa a bloqueo con `MODSEC_RULE_ENGINE: On` en `docker-compose.yml`. Su contenedor conserva el endurecimiento (sin root, sin capacidades, límites de memoria y procesos); no usa FS de solo lectura porque la imagen oficial escribe su configuración al arrancar.
 - **Anti fuerza bruta:** límite de peticiones en NGINX y bloqueo temporal tras 5 intentos fallidos de login.
 - **Mínimo privilegio:** un esquema y un rol de PostgreSQL por servicio; contenedores sin root, con sistema de archivos de solo lectura y sin capacidades de Linux.
 - **Sin filtraciones por logs o caché:** los tokens de los enlaces no se escriben en los registros y las respuestas de la API no se guardan en caché.
