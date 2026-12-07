@@ -10,11 +10,6 @@ export const keycloak = new Keycloak({
   clientId: 'bulkphish-frontend',
 });
 
-// En la WebView de Capacitor, keycloak-js usa un adaptador que IGNORA el redirectUri que se pasa
-// en cada login() y cae a un "http://localhost" por defecto (que no puede volver a la app).
-// Fijando el redirectUri de la INSTANCIA al origen real, todos los caminos lo respetan.
-keycloak.redirectUri = window.location.origin + '/';
-
 let iniciado: Promise<boolean> | null = null;
 
 // Inicializa Keycloak una sola vez. Si la URL trae el código de retorno del
