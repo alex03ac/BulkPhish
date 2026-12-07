@@ -44,6 +44,14 @@ npx cap open android   # o abre la carpeta frontend/android en Android Studio
 En Android Studio: **Run ▶** sobre un emulador, o **Build > Build APK(s)** para generar el `.apk`
 (`android/app/build/outputs/apk/debug/app-debug.apk`).
 
+> **Windows + WSL — "Write Permissions Issue".** Si el proyecto vive en WSL y abres
+> `\\wsl.localhost\...\frontend\android` desde el Android Studio de Windows, saldrá un aviso
+> *"This project folder has restricted write permissions"* y Gradle fallará: Windows no tiene
+> permisos de escritura normales sobre el sistema de archivos de WSL. **Solución:** copia el
+> proyecto a una carpeta **nativa de Windows** (p. ej. `C:\Users\<tú>\BulkPhish`) y compila ahí
+> (`npm install && npm run android`, luego abre `frontend\android` desde esa ruta). El backend
+> puede seguir corriendo en WSL; el emulador lo alcanza igual con `adb reverse` (paso 3).
+
 ### 3) Que el emulador alcance el backend (`adb reverse`)
 
 Con el emulador abierto, reenvía su `localhost:8443` al del PC:
