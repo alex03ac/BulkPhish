@@ -1,0 +1,80 @@
+# PostgreSQL de la aplicación: un esquema y un rol por servicio (mínimo privilegio).
+# La inicialización (roles, esquemas, tablas) la hace el script bd/inicializar.sh, montado
+# desde el ConfigMap "bd-init", que a su vez ejecuta los esquemas del ConfigMap "bd-esquemas".
+# Esos ConfigMaps los crea scripts/k8s-arriba.sh a partir de los archivos reales del repo.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: bulkphish
+  labels: { app: postgres, app.kubernetes.io/part-of: bulkphish }
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      securityContext:
+        fsGroup: 70            # grupo "postgres" en la imagen alpine: permite escribir el volumen
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          env:
+            - { name: POSTGRES_USER, value: postgres }
+            - { name: POSTGRES_DB, value: bulkphish }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: CLAVE_BD_ADMIN } }
+            - name: CLAVE_BD_AUTENTICACION
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: CLAVE_BD_AUTENTICACION } }
+            - name: CLAVE_BD_CAMPANAS
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: CLAVE_BD_CAMPANAS } }
+            - name: CLAVE_BD_RESULTADOS
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: CLAVE_BD_RESULTADOS } }
+          volumeMounts:
+            - { name: datos, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+            - { name: esquemas, mountPath: /esquemas, readOnly: true }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "bulkphish"] }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "bulkphish"] }
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: init
+          configMap: { name: bd-init }
+        - name: esquemas
+          configMap: { name: bd-esquemas }
+  volumeClaimTemplates:
+    - metadata:
+        name: datos
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: bulkphish
+  labels: { app: postgres, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: postgres }
+  ports:
+    - { name: postgres, port: 5432, targetPort: 5432 }

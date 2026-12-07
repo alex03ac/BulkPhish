@@ -1,0 +1,64 @@
+# RabbitMQ: el bus de eventos. Los servicios no se llaman entre sí; publican/consumen aquí.
+# La imagen -management trae activado el plugin rabbitmq_prometheus (métricas en el puerto 15692).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+  namespace: bulkphish
+  labels: { app: rabbitmq, app.kubernetes.io/part-of: bulkphish }
+spec:
+  serviceName: rabbitmq
+  replicas: 1
+  selector:
+    matchLabels: { app: rabbitmq }
+  template:
+    metadata:
+      labels: { app: rabbitmq }
+    spec:
+      securityContext:
+        fsGroup: 999            # grupo "rabbitmq": permite escribir el volumen de datos
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-management-alpine
+          ports:
+            - { name: amqp, containerPort: 5672 }
+            - { name: management, containerPort: 15672 }
+            - { name: metrics, containerPort: 15692 }
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: RABBIT_USUARIO } }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: RABBIT_CLAVE } }
+          volumeMounts:
+            - { name: datos, mountPath: /var/lib/rabbitmq }
+          readinessProbe:
+            exec: { command: ["rabbitmq-diagnostics", "-q", "ping"] }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 12
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: datos
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: bulkphish
+  labels: { app: rabbitmq, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: rabbitmq }
+  ports:
+    - { name: amqp, port: 5672, targetPort: 5672 }
+    - { name: management, port: 15672, targetPort: 15672 }
+    - { name: metrics, port: 15692, targetPort: 15692 }

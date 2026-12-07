@@ -1,0 +1,67 @@
+# WAF (ModSecurity + OWASP Core Rule Set): la ÚNICA entrada del sistema. Termina TLS,
+# inspecciona cada petición (SQLi, XSS, path traversal, ...) y la reenvía al gateway.
+# Se expone al host por el Service NodePort (30443/30080), que kind publica en 127.0.0.1:8443/8080.
+# Imagen oficial del CRS fijada por digest (misma que en docker-compose).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: waf
+  namespace: bulkphish
+  labels: { app: waf, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: waf }
+  template:
+    metadata:
+      labels: { app: waf }
+    spec:
+      containers:
+        - name: waf
+          image: owasp/modsecurity-crs:nginx-alpine@sha256:1c939a520bdcbd39c1f4ea3f2ef2b7c17963131a5725c252ec09bacaab995c92
+          ports:
+            - { name: https, containerPort: 8443 }
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: BACKEND, value: "http://gateway:8080" }      # reenvía al gateway tras inspeccionar
+            - { name: PORT, value: "8080" }                        # HTTP (redirige a HTTPS)
+            - { name: SSL_PORT, value: "8443" }                    # HTTPS (la entrada real)
+            - { name: SSL_CERT_FILE, value: /etc/nginx/conf/server.crt }
+            - { name: SSL_CERT_KEY_FILE, value: /etc/nginx/conf/server.key }
+            - { name: NGINX_ALWAYS_TLS_REDIRECT, value: "on" }     # HTTP 8080 -> HTTPS 8443
+            - { name: SSL_REDIRECT_PORT, value: "8443" }
+            - { name: SERVER_NAME, value: localhost }
+            - { name: MODSEC_RULE_ENGINE, value: "On" }            # BLOQUEA los ataques (403). Validado con OWASP ZAP.
+            - { name: PARANOIA, value: "1" }
+            - { name: ANOMALY_INBOUND, value: "5" }
+            - { name: ANOMALY_OUTBOUND, value: "4" }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/nginx/conf/server.crt, subPath: server.crt, readOnly: true }
+            - { name: tls, mountPath: /etc/nginx/conf/server.key, subPath: server.key, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /estado, port: 8443, scheme: HTTPS }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 18
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }       # la imagen del CRS corre como root y escribe en disco (logs/tmp)
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - name: tls
+          secret: { secretName: bulkphish-tls }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: waf
+  namespace: bulkphish
+  labels: { app: waf, app.kubernetes.io/part-of: bulkphish }
+spec:
+  type: NodePort
+  selector: { app: waf }
+  ports:
+    - { name: https, port: 8443, targetPort: 8443, nodePort: 30443 }
+    - { name: http, port: 8080, targetPort: 8080, nodePort: 30080 }

@@ -1,0 +1,51 @@
+# frontend: panel React servido como archivos estáticos por NGINX sin privilegios.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: bulkphish
+  labels: { app: frontend, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: frontend }
+  template:
+    metadata:
+      labels: { app: frontend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101           # usuario "nginx" de la imagen unprivileged
+      containers:
+        - name: frontend
+          image: bulkphish/frontend:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }   # NGINX escribe su pid y temporales aquí (FS de solo lectura)
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: bulkphish
+  labels: { app: frontend, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: frontend }
+  ports:
+    - { name: http, port: 8080, targetPort: 8080 }

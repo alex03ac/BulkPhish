@@ -1,0 +1,7 @@
+# Todo BulkPhish vive en su propio namespace: aísla recursos, cuotas y políticas de red.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bulkphish
+  labels:
+    app.kubernetes.io/part-of: bulkphish

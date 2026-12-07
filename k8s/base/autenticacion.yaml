@@ -1,0 +1,55 @@
+# autenticacion: valida los tokens RS256 de Keycloak contra su JWKS. No tiene base de datos.
+# El gateway lo consulta por subpetición interna (auth_request -> /validar).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autenticacion
+  namespace: bulkphish
+  labels: { app: autenticacion, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: autenticacion }
+  template:
+    metadata:
+      labels: { app: autenticacion }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: autenticacion
+          image: bulkphish/autenticacion:dev
+          imagePullPolicy: IfNotPresent     # la imagen se carga con "kind load", no desde un registro
+          ports:
+            - { name: http, containerPort: 8081 }
+          env:
+            - { name: PUERTO, value: "8081" }
+            - { name: KC_ISSUER, value: "https://localhost:8443/auth/realms/bulkphish" }
+            - { name: KC_JWKS_URL, value: "http://keycloak:8080/auth/realms/bulkphish/protocol/openid-connect/certs" }
+          readinessProbe:
+            httpGet: { path: /salud, port: 8081 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /salud, port: 8081 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: autenticacion
+  namespace: bulkphish
+  labels: { app: autenticacion, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: autenticacion }
+  ports:
+    - { name: http, port: 8081, targetPort: 8081 }

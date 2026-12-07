@@ -1,0 +1,56 @@
+# resultados: CONSUME todos los eventos y calcula estadísticas (modelo de lectura).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resultados
+  namespace: bulkphish
+  labels: { app: resultados, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: resultados }
+  template:
+    metadata:
+      labels: { app: resultados }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: resultados
+          image: bulkphish/resultados:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8083 }
+          env:
+            - { name: PUERTO, value: "8083" }
+            - name: BD_URL
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: BD_URL_RESULTADOS } }
+            - name: AMQP_URL
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: AMQP_URL } }
+          readinessProbe:
+            httpGet: { path: /salud, port: 8083 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /salud, port: 8083 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resultados
+  namespace: bulkphish
+  labels: { app: resultados, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: resultados }
+  ports:
+    - { name: http, port: 8083, targetPort: 8083 }
