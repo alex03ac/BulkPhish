@@ -22,11 +22,11 @@
       "serviceAccountsEnabled": false,
       "rootUrl": "https://localhost:8443",
       "baseUrl": "https://localhost:8443",
-      "redirectUris": ["https://localhost:8443/*", "https://localhost/*", "http://localhost", "http://localhost/*"],
-      "webOrigins": ["https://localhost:8443", "https://localhost", "http://localhost"],
+      "redirectUris": ["https://localhost:8443/*", "https://app.bulkphish.test/*"],
+      "webOrigins": ["https://localhost:8443", "https://app.bulkphish.test"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://localhost:8443/*##https://localhost/*##http://localhost##http://localhost/*"
+        "post.logout.redirect.uris": "https://localhost:8443/*##https://app.bulkphish.test/*"
       }
     }
   ]
