@@ -22,7 +22,7 @@
       "serviceAccountsEnabled": false,
       "rootUrl": "https://localhost:8443",
       "baseUrl": "https://localhost:8443",
-      "redirectUris": ["https://localhost:8443/*", "https://app.bulkphish.test/*"],
+      "redirectUris": ["https://localhost:8443/*", "https://app.bulkphish.test/*", "https://app.bulkphish.test"],
       "webOrigins": ["https://localhost:8443", "https://app.bulkphish.test"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
