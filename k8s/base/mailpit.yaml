@@ -1,0 +1,48 @@
+# Mailpit: buzón de pruebas. NINGÚN correo sale a Internet; todos quedan aquí.
+# Su bandeja web (8025) contiene los tokens de los enlaces, por eso no se publica al host:
+# se consulta con "kubectl port-forward" (ver doc/KUBERNETES.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  namespace: bulkphish
+  labels: { app: mailpit, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mailpit }
+  template:
+    metadata:
+      labels: { app: mailpit }
+    spec:
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.20
+          ports:
+            - { name: smtp, containerPort: 1025 }
+            - { name: web, containerPort: 8025 }
+          readinessProbe:
+            tcpSocket: { port: 1025 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 10001        # la imagen de Mailpit corre como root por defecto; la forzamos a un uid sin privilegios
+            runAsGroup: 10001
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: bulkphish
+  labels: { app: mailpit, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: mailpit }
+  ports:
+    - { name: smtp, port: 1025, targetPort: 1025 }
+    - { name: web, port: 8025, targetPort: 8025 }

@@ -1,0 +1,76 @@
+# Keycloak: servidor de identidad (OIDC). Emite y firma tokens RS256; "autenticacion" los
+# valida contra su JWKS. El TLS lo pone el WAF delante, por eso Keycloak habla HTTP interno.
+# KC_HOSTNAME conserva la URL pública real para el "issuer" y las redirecciones del login.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: bulkphish
+  labels: { app: keycloak, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.0
+          args: ["start-dev", "--import-realm"]   # modo desarrollo; importa el realm bulkphish al arrancar
+          env:
+            - { name: KC_DB, value: postgres }
+            - { name: KC_DB_URL, value: "jdbc:postgresql://keycloak-db:5432/keycloak" }
+            - { name: KC_DB_USERNAME, value: keycloak }
+            - name: KC_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: CLAVE_BD_KEYCLOAK } }
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: KEYCLOAK_ADMIN } }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: KEYCLOAK_ADMIN_CLAVE } }
+            - { name: KC_HTTP_ENABLED, value: "true" }        # HTTP interno; el TLS lo pone el WAF
+            - { name: KC_HTTP_RELATIVE_PATH, value: /auth }   # Keycloak vive bajo /auth
+            - { name: KC_HOSTNAME, value: "https://localhost:8443/auth" }  # URL pública real
+            - { name: KC_PROXY_HEADERS, value: xforwarded }   # confía en X-Forwarded-* del WAF/gateway
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }        # salud/métricas (KC 25+)
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import/realm-bulkphish.json
+              subPath: realm-bulkphish.json
+              readOnly: true
+          # El endpoint de salud cuelga también de KC_HTTP_RELATIVE_PATH (/auth), en el puerto 9000.
+          startupProbe:                                        # arranque de Java + import: damos margen
+            httpGet: { path: /auth/health/started, port: 9000 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /auth/health/ready, port: 9000 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 768Mi }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: bulkphish
+  labels: { app: keycloak, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: keycloak }
+  ports:
+    - { name: http, port: 8080, targetPort: 8080 }
+    - { name: management, port: 9000, targetPort: 9000 }

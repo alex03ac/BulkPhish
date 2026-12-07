@@ -1,0 +1,59 @@
+# Base de datos propia de Keycloak, aislada de la base de datos de la aplicación.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: keycloak-db
+  namespace: bulkphish
+  labels: { app: keycloak-db, app.kubernetes.io/part-of: bulkphish }
+spec:
+  serviceName: keycloak-db
+  replicas: 1
+  selector:
+    matchLabels: { app: keycloak-db }
+  template:
+    metadata:
+      labels: { app: keycloak-db }
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: keycloak-db
+          image: postgres:16-alpine
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          env:
+            - { name: POSTGRES_USER, value: keycloak }
+            - { name: POSTGRES_DB, value: keycloak }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: CLAVE_BD_KEYCLOAK } }
+          volumeMounts:
+            - { name: datos, mountPath: /var/lib/postgresql/data }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "keycloak", "-d", "keycloak"] }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: datos
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-db
+  namespace: bulkphish
+  labels: { app: keycloak-db, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: keycloak-db }
+  ports:
+    - { name: postgres, port: 5432, targetPort: 5432 }

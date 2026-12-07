@@ -1,0 +1,34 @@
+# Ensambla todos los manifiestos de BulkPhish. Despliegue:  kubectl apply -k k8s/base
+#
+# Los Secrets y ConfigMaps NO se listan aquí: los crea scripts/k8s-secretos.sh a partir del
+# .env y de los archivos reales del repo (así no se duplica configuración ni se suben secretos
+# a Git). scripts/k8s-arriba.sh ejecuta ese paso ANTES de aplicar este kustomize.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: bulkphish
+
+resources:
+  - namespace.yaml
+  # Infraestructura con estado
+  - postgres.yaml
+  - keycloak-db.yaml
+  - rabbitmq.yaml
+  - mailpit.yaml
+  # Identidad
+  - keycloak.yaml
+  - keycloak-init-job.yaml
+  # Servicios de la aplicación (Go)
+  - autenticacion.yaml
+  - campanas.yaml
+  - resultados.yaml
+  - correos.yaml
+  # Entrada y panel
+  - frontend.yaml
+  - gateway.yaml
+  - waf.yaml
+  # Observabilidad
+  - prometheus.yaml
+  - grafana.yaml
+  # Segmentación de red
+  - networkpolicies.yaml

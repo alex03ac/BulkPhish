@@ -1,0 +1,58 @@
+# correos: CONSUME eventos y envía correos simulados por SMTP a Mailpit (nunca salen a Internet).
+# Es un worker; expone un servidor mínimo en 8084 solo para /salud y /metrics.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: correos
+  namespace: bulkphish
+  labels: { app: correos, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: correos }
+  template:
+    metadata:
+      labels: { app: correos }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: correos
+          image: bulkphish/correos:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8084 }
+          env:
+            - { name: PUERTO, value: "8084" }
+            - name: AMQP_URL
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: AMQP_URL } }
+            - { name: SMTP_HOST, value: mailpit }
+            - { name: SMTP_PUERTO, value: "1025" }
+            - { name: URL_PUBLICA, value: "https://localhost:8443" }   # base de los enlaces del correo (la entrada del WAF)
+          readinessProbe:
+            httpGet: { path: /salud, port: 8084 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /salud, port: 8084 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: correos
+  namespace: bulkphish
+  labels: { app: correos, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: correos }
+  ports:
+    - { name: http, port: 8084, targetPort: 8084 }

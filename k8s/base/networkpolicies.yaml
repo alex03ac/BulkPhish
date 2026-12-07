@@ -1,0 +1,195 @@
+# Políticas de red: reproducen la segmentación de docker-compose (redes "publica" e "interna").
+# Modelo: denegar por defecto el tráfico de ENTRADA y permitir solo los flujos necesarios;
+# y CONFINAR la SALIDA de todos los pods a la propia red del namespace + DNS (ningún pod
+# habla con Internet, igual que la red "interna" sin salida del compose).
+#
+# IMPORTANTE: kind usa de forma predeterminada el CNI "kindnet", que NO aplica NetworkPolicies:
+# aquí quedan como intención declarativa y documentación de los flujos reales. Para HACERLAS
+# CUMPLIR, usa un CNI que las soporte (p. ej. Calico). Ver doc/KUBERNETES.md.
+# ---------------------------------------------------------------------------------------------
+
+# 1) Denegar toda ENTRADA por defecto (cada componente abre solo lo que necesita, más abajo).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: denegar-entrada-predeterminada, namespace: bulkphish }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# 2) Confinar la SALIDA de todos los pods: solo dentro del namespace + DNS. Sin Internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: confinar-salida, namespace: bulkphish }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:                                   # a cualquier pod del mismo namespace
+        - podSelector: {}
+    - to:                                   # resolución DNS (kube-dns en kube-system)
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# 3) WAF: entrada desde cualquier origen (es la puerta pública; el tráfico NodePort llega del nodo).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-waf, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: waf } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 8443 }
+        - { protocol: TCP, port: 8080 }
+---
+# 4) Gateway: solo desde el WAF.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-gateway, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: gateway } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: waf } } }]
+      ports: [{ protocol: TCP, port: 8080 }]
+---
+# 5) Frontend: solo desde el gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-frontend, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: frontend } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: gateway } } }]
+      ports: [{ protocol: TCP, port: 8080 }]
+---
+# 6) autenticacion: desde el gateway (validación) y desde Prometheus (/metrics).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-autenticacion, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: autenticacion } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: prometheus } }
+      ports: [{ protocol: TCP, port: 8081 }]
+---
+# 7) campanas: desde el gateway y desde Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-campanas, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: campanas } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: prometheus } }
+      ports: [{ protocol: TCP, port: 8082 }]
+---
+# 8) resultados: desde el gateway y desde Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-resultados, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: resultados } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: prometheus } }
+      ports: [{ protocol: TCP, port: 8083 }]
+---
+# 9) correos: es un worker; solo recibe scrapes de Prometheus (/metrics en 8084).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-correos, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: correos } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: prometheus } } }]
+      ports: [{ protocol: TCP, port: 8084 }]
+---
+# 10) PostgreSQL: solo desde campanas y resultados.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-postgres, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: postgres } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: campanas } }
+        - podSelector: { matchLabels: { app: resultados } }
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+# 11) RabbitMQ: AMQP desde los servicios Go; métricas (15692) desde Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-rabbitmq, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: rabbitmq } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: campanas } }
+        - podSelector: { matchLabels: { app: resultados } }
+        - podSelector: { matchLabels: { app: correos } }
+      ports: [{ protocol: TCP, port: 5672 }]
+    - from:
+        - podSelector: { matchLabels: { app: prometheus } }
+      ports: [{ protocol: TCP, port: 15692 }]
+---
+# 12) Mailpit: SMTP desde correos. (La bandeja web 8025 se consulta por port-forward.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-mailpit, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: mailpit } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: correos } } }]
+      ports: [{ protocol: TCP, port: 1025 }]
+---
+# 13) Keycloak: desde el gateway, autenticacion (JWKS) y el Job de init.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-keycloak, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: keycloak } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: autenticacion } }
+        - podSelector: { matchLabels: { app: keycloak-init } }
+      ports: [{ protocol: TCP, port: 8080 }]
+---
+# 14) Base de datos de Keycloak: solo desde Keycloak.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-keycloak-db, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: keycloak-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: keycloak } } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+# 15) Prometheus: desde Grafana. (Su consola se consulta por port-forward.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: entrada-prometheus, namespace: bulkphish }
+spec:
+  podSelector: { matchLabels: { app: prometheus } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: grafana } } }]
+      ports: [{ protocol: TCP, port: 9090 }]

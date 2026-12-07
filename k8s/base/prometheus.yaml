@@ -1,0 +1,61 @@
+# Prometheus: recolecta /metrics de los 4 servicios Go y de RabbitMQ. Usa el MISMO
+# observabilidad/prometheus.yml del repo (ConfigMap "prometheus-config"). Los objetivos se
+# resuelven por el nombre del Service (autenticacion:8081, rabbitmq:15692, ...).
+# No se publica al host: se consulta con "kubectl port-forward" (ver doc/KUBERNETES.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: bulkphish
+  labels: { app: prometheus, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: prometheus }
+  template:
+    metadata:
+      labels: { app: prometheus }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534          # "nobody" en la imagen de Prometheus
+        fsGroup: 65534
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.53.2
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+            - "--storage.tsdb.path=/prometheus"
+            - "--storage.tsdb.retention.time=7d"
+          ports:
+            - { name: http, containerPort: 9090 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml, readOnly: true }
+            - { name: datos, mountPath: /prometheus }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+        - name: datos
+          emptyDir: {}            # métricas de desarrollo: no es necesario persistirlas
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: bulkphish
+  labels: { app: prometheus, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: prometheus }
+  ports:
+    - { name: http, port: 9090, targetPort: 9090 }

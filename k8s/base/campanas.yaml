@@ -1,0 +1,56 @@
+# campanas: campañas, empleados, clics, reportes, bandeja de salida. PUBLICA eventos en RabbitMQ.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: campanas
+  namespace: bulkphish
+  labels: { app: campanas, app.kubernetes.io/part-of: bulkphish }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: campanas }
+  template:
+    metadata:
+      labels: { app: campanas }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: campanas
+          image: bulkphish/campanas:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8082 }
+          env:
+            - { name: PUERTO, value: "8082" }
+            - name: BD_URL
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: BD_URL_CAMPANAS } }
+            - name: AMQP_URL
+              valueFrom: { secretKeyRef: { name: bulkphish-secretos, key: AMQP_URL } }
+          readinessProbe:
+            httpGet: { path: /salud, port: 8082 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /salud, port: 8082 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: campanas
+  namespace: bulkphish
+  labels: { app: campanas, app.kubernetes.io/part-of: bulkphish }
+spec:
+  selector: { app: campanas }
+  ports:
+    - { name: http, port: 8082, targetPort: 8082 }
