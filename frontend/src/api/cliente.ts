@@ -1,6 +1,7 @@
 // Cliente HTTP: agrega el token de Keycloak a cada petición y traduce los errores a mensajes legibles.
 
 import { obtenerToken } from '../autenticacion/keycloak';
+import { BASE_API } from '../config';
 
 export class ErrorApi extends Error {
   constructor(public estado: number, mensaje: string) {
@@ -21,7 +22,8 @@ export async function llamar<T>(ruta: string, opciones: { metodo?: string; cuerp
 
   let respuesta: Response;
   try {
-    respuesta = await fetch(ruta, {
+    // En web BASE_API es "" y la ruta queda relativa (/api/...); en el APK es absoluta.
+    respuesta = await fetch(BASE_API + ruta, {
       method: opciones.metodo ?? 'GET',
       headers: cabeceras,
       body: opciones.cuerpo !== undefined ? JSON.stringify(opciones.cuerpo) : undefined,
