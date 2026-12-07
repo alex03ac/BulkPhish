@@ -1,10 +1,11 @@
 // Cliente OIDC de Keycloak: inicio de sesión con redirección y tokens RS256.
-// Keycloak vive en el mismo origen bajo /auth (el gateway lo enruta), así que la
-// política de seguridad (CSP) estricta de la app no necesita cambios.
+// En web Keycloak vive en el mismo origen bajo /auth (el gateway lo enruta); en el APK de
+// Android, BASE_API es absoluta (p. ej. https://10.0.2.2:8443) y se antepone a /auth.
 import Keycloak from 'keycloak-js';
+import { BASE_API } from '../config';
 
 export const keycloak = new Keycloak({
-  url: '/auth',
+  url: `${BASE_API}/auth`,
   realm: 'bulkphish',
   clientId: 'bulkphish-frontend',
 });

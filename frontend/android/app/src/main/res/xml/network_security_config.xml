@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Configuración de seguridad de red.
+
+  El backend de DESARROLLO usa un certificado TLS autofirmado (gateway/certs), que Android no
+  reconoce. En compilaciones de DEPURACIÓN (debug) se confía además en las CA que el usuario
+  haya instalado en el dispositivo/emulador: así puedes instalar ese certificado una vez y la
+  app lo aceptará. Ver doc/ANDROID.md (sección "Certificado de desarrollo").
+
+  En RELEASE no se confía en CA de usuario ni se permite texto plano: con un certificado real
+  (producción) no hace falta nada de esto.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
