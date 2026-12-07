@@ -42,6 +42,8 @@ services:
     volumes:
       - ./gateway/certs/cert.pem:/etc/nginx/conf/server.crt:ro
       - ./gateway/certs/key.pem:/etc/nginx/conf/server.key:ro
+      # Exclusión acotada de un falso positivo del CRS (login OIDC de la app Android, regla 934190).
+      - ./gateway/waf/exclusiones.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSIONES-BULKPHISH.conf:ro
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m

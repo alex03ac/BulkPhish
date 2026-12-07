@@ -82,6 +82,7 @@ real, este paso no hace falta.)
 | `frontend/android/` | proyecto nativo Android (Capacitor) |
 | `frontend/android/.../network_security_config.xml` | confía en el cert dev (solo debug) |
 | `gateway/nginx.conf` | CORS para el origen `https://localhost` (preflight 204) |
+| `gateway/waf/exclusiones.conf` | exclusión acotada del CRS (regla 934190) en el login OIDC |
 | `keycloak/realm-bulkphish.json` | `https://localhost` en redirect URIs y Web Origins |
 
 ## Solución de problemas
@@ -91,3 +92,12 @@ real, este paso no hace falta.)
 - **Login de Keycloak falla / "invalid redirect":** reimporta el realm (reinicia Keycloak) para
   que tenga `https://localhost/*`; verifica que compilaste con `npm run build:android` (no `build`).
 - **CORS bloqueado:** el gateway debe tener la última `nginx.conf` (reinicia el gateway si cambió).
+- **403 Forbidden al iniciar sesión:** es el WAF. El login OIDC usa `redirect_uri=https://localhost/`
+  y el CRS lo confunde con un SSRF (regla **934190**, *"scheme-less localhost"*). Lo resuelve
+  `gateway/waf/exclusiones.conf` (ya montado en el WAF de Compose y de k8s), que desactiva ESA
+  regla solo en el endpoint de autorización de Keycloak. Si lo cambias, reinicia el WAF.
+- **"Invalid parameter: redirect_uri":** el cliente de Keycloak no tiene registrado `https://localhost/*`.
+  El `realm-bulkphish.json` ya lo incluye, pero Keycloak **no reimporta un realm que ya existe** al
+  reiniciar. En un despliegue YA existente, añade `https://localhost/*` (redirect URIs) y
+  `https://localhost` (Web Origins) al cliente `bulkphish-frontend` desde la consola de Keycloak
+  (`/auth` → realm bulkphish → Clients), o recrea la base de datos de Keycloak para reimportar.
