@@ -92,6 +92,19 @@ real, este paso no hace falta.)
 - **Login de Keycloak falla / "invalid redirect":** reimporta el realm (reinicia Keycloak) para
   que tenga `https://localhost/*`; verifica que compilaste con `npm run build:android` (no `build`).
 - **CORS bloqueado:** el gateway debe tener la última `nginx.conf` (reinicia el gateway si cambió).
+
+## Limitación conocida: retorno del login en la WebView
+
+El login OIDC se completa (Keycloak autentica y emite el código con el `redirect_uri` correcto
+`https://app.bulkphish.test/`), pero **la vuelta a la app dentro de la WebView es intermitente**:
+tras navegar a Keycloak (por red) y volver al origen local de la app, la WebView a veces no lo
+sirve localmente y falla (`ERR_NAME_NOT_RESOLVED` / `ERR_CONNECTION_REFUSED`). Es una arista
+conocida de Capacitor con flujos OIDC de redirección; normalmente se recupera al reintentar.
+
+La **solución robusta** (pendiente) es el patrón estándar de OAuth en móvil (RFC 8252): abrir el
+login en un navegador in-app (`@capacitor/browser`) y volver por un **deep link** con esquema
+propio (`bulkphish://callback`), en lugar de redirigir dentro de la WebView. Evita por completo
+el problema del retorno local↔red.
 - **403 Forbidden al iniciar sesión:** es el WAF. El login OIDC usa como `redirect_uri` el origen
   de la WebView (`http://localhost` o `https://localhost`, loopback) y el CRS lo confunde con un
   SSRF (categoría *attack-ssrf*: reglas 934110, 934190, ...). Lo resuelve `gateway/waf/exclusiones.conf`
