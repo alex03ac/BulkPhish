@@ -38,6 +38,8 @@ spec:
           volumeMounts:
             - { name: tls, mountPath: /etc/nginx/conf/server.crt, subPath: server.crt, readOnly: true }
             - { name: tls, mountPath: /etc/nginx/conf/server.key, subPath: server.key, readOnly: true }
+            # Exclusión acotada de un falso positivo del CRS (login OIDC de la app Android).
+            - { name: exclusiones, mountPath: /etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSIONES-BULKPHISH.conf, subPath: exclusiones.conf, readOnly: true }
           readinessProbe:
             httpGet: { path: /estado, port: 8443, scheme: HTTPS }
             initialDelaySeconds: 5
@@ -52,6 +54,8 @@ spec:
       volumes:
         - name: tls
           secret: { secretName: bulkphish-tls }
+        - name: exclusiones
+          configMap: { name: waf-exclusiones }
 ---
 apiVersion: v1
 kind: Service

@@ -82,7 +82,8 @@ real, este paso no hace falta.)
 | `frontend/android/` | proyecto nativo Android (Capacitor) |
 | `frontend/android/.../network_security_config.xml` | confía en el cert dev (solo debug) |
 | `gateway/nginx.conf` | CORS para el origen `https://localhost` (preflight 204) |
-| `keycloak/realm-bulkphish.json` | `https://localhost` en redirect URIs y Web Origins |
+| `gateway/waf/exclusiones.conf` | exclusión acotada del CRS (categoría SSRF) en el login OIDC |
+| `keycloak/realm-bulkphish.json` | `http://localhost` y `https://localhost` en redirect URIs y Web Origins |
 
 ## Solución de problemas
 
@@ -91,3 +92,26 @@ real, este paso no hace falta.)
 - **Login de Keycloak falla / "invalid redirect":** reimporta el realm (reinicia Keycloak) para
   que tenga `https://localhost/*`; verifica que compilaste con `npm run build:android` (no `build`).
 - **CORS bloqueado:** el gateway debe tener la última `nginx.conf` (reinicia el gateway si cambió).
+
+## Limitación conocida: retorno del login en la WebView
+
+El login OIDC se completa (Keycloak autentica y emite el código con el `redirect_uri` correcto
+`https://app.bulkphish.test/`), pero **la vuelta a la app dentro de la WebView es intermitente**:
+tras navegar a Keycloak (por red) y volver al origen local de la app, la WebView a veces no lo
+sirve localmente y falla (`ERR_NAME_NOT_RESOLVED` / `ERR_CONNECTION_REFUSED`). Es una arista
+conocida de Capacitor con flujos OIDC de redirección; normalmente se recupera al reintentar.
+
+La **solución robusta** (pendiente) es el patrón estándar de OAuth en móvil (RFC 8252): abrir el
+login en un navegador in-app (`@capacitor/browser`) y volver por un **deep link** con esquema
+propio (`bulkphish://callback`), en lugar de redirigir dentro de la WebView. Evita por completo
+el problema del retorno local↔red.
+- **403 Forbidden al iniciar sesión:** es el WAF. El login OIDC usa como `redirect_uri` el origen
+  de la WebView (`http://localhost` o `https://localhost`, loopback) y el CRS lo confunde con un
+  SSRF (categoría *attack-ssrf*: reglas 934110, 934190, ...). Lo resuelve `gateway/waf/exclusiones.conf`
+  (ya montado en el WAF de Compose y de k8s), que desactiva esa categoría **solo** en el endpoint de
+  autorización de Keycloak, donde el `redirect_uri` lo valida el propio Keycloak. Si lo cambias, reinicia el WAF.
+- **"Invalid parameter: redirect_uri":** el cliente de Keycloak no tiene registrado el origen de la app.
+  El `realm-bulkphish.json` ya incluye `http://localhost` y `https://localhost`, pero Keycloak **no
+  reimporta un realm que ya existe** al reiniciar. En un despliegue YA existente, añade esos orígenes
+  a `redirectUris` y `webOrigins` del cliente `bulkphish-frontend` desde la consola de Keycloak
+  (`/auth` → realm bulkphish → Clients), o recrea la base de datos de Keycloak para reimportar.

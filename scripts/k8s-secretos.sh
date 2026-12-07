@@ -53,6 +53,7 @@ echo "[secretos] ConfigMaps (misma config que usa Compose)..."
 aplicar create configmap bd-init           --from-file=inicializar.sh=bd/inicializar.sh
 aplicar create configmap bd-esquemas        --from-file=bd/esquemas/
 aplicar create configmap gateway-nginx      --from-file=nginx.conf=gateway/nginx.conf
+aplicar create configmap waf-exclusiones     --from-file=exclusiones.conf=gateway/waf/exclusiones.conf
 aplicar create configmap prometheus-config  --from-file=prometheus.yml=observabilidad/prometheus.yml
 aplicar create configmap keycloak-realm     --from-file=realm-bulkphish.json=keycloak/realm-bulkphish.json
 aplicar create configmap keycloak-init      --from-file=keycloak-init.sh=keycloak/keycloak-init.sh

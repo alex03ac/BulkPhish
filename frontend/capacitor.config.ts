@@ -7,9 +7,14 @@ const config: CapacitorConfig = {
   appName: 'BulkPhish',
   webDir: 'dist',
   server: {
-    // La WebView sirve los archivos locales desde https://localhost (origen de la app).
-    // Ese es el origen que Keycloak debe permitir como redirect URI y Web Origin.
     androidScheme: 'https',
+    // La app usa un hostname PROPIO y distinto del de Keycloak (localhost). Así la WebView sirve
+    // la app en https://app.bulkphish.test (local) y, por "allowNavigation", navega a Keycloak
+    // (https://localhost:8443) DENTRO de la WebView en vez de abrir Chrome. Al no compartir
+    // hostname, el redirect de vuelta a la app aterriza en su origen local (no en la red).
+    // ".test" es un TLD reservado (RFC 6761): nunca se resuelve por red.
+    hostname: 'app.bulkphish.test',
+    allowNavigation: ['localhost'],
   },
 };
 
